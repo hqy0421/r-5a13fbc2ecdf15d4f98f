@@ -82,6 +82,14 @@ export function bounds(interval) {
   return `${interval.lo_ms} to ${interval.hi_ms} ms`;
 }
 
+export function tickText(reading) {
+  if (!reading.tick_ms) {
+    return null;
+  }
+  const mode = reading.tick_mode === "nearest" ? "nearest tick" : "truncated";
+  return `${reading.tick_ms} ms (${mode})`;
+}
+
 export function labelStatus(status) {
   return ({
     awaiting_marks: "Awaiting marks",

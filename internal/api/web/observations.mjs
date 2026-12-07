@@ -1,4 +1,4 @@
-import {bounds, button, definitions, element, fillSelect, labelStatus, queryPath, table, trialPath} from "./view.mjs";
+import {bounds, button, definitions, element, fillSelect, labelStatus, queryPath, table, tickText, trialPath} from "./view.mjs";
 
 const PAGE_SIZE = 25;
 
@@ -120,10 +120,12 @@ export class ObservationsView {
       element("h3", `Signal ${signal.id}`),
       definitions([
         ["Original reading", signal.raw],
+        ["Display tick", tickText(signal)],
         ["Source", signal.source],
         ["Lane", signal.lane ?? "Reference start"],
         ["Reference interval", bounds(time)],
         ["Clock status", labelStatus(item.status)],
+        ["Native uncertainty radius", item.raw_radius],
         ["Calibration marks", item.marks?.join(", ") || "—"],
       ]),
     );

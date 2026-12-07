@@ -1,4 +1,4 @@
-import {bounds, definitions, element, fillSelect, labelStatus, table} from "./view.mjs";
+import {bounds, definitions, element, fillSelect, labelStatus, table, tickText} from "./view.mjs";
 
 function nativeRange(first, last) {
   if (first === undefined || last === undefined) {
@@ -49,14 +49,14 @@ export class CalibrationView {
       this.output.replaceChildren(element("p", "This trial has no clock sources.", "empty"));
       return;
     }
-    const rows = row.marks.map(mark => [mark.id, mark.raw, bounds(mark.reference)]);
+    const rows = row.marks.map(mark => [mark.id, mark.raw, bounds(mark.reference), tickText(mark)]);
     const empty = row.mode === "reference"
       ? "The reference clock does not use anchors."
       : "There are no anchors recorded for this source.";
     this.output.replaceChildren(
       definitions(calibrationDetails(row)),
       element("h3", "Recorded calibration marks"),
-      table(["Mark", "Native coordinate", "Reference interval"], rows, "Calibration marks", empty),
+      table(["Mark", "Native coordinate", "Reference interval", "Reference display tick"], rows, "Calibration marks", empty),
     );
   }
 }

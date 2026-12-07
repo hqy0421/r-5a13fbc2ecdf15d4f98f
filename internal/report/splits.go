@@ -4,7 +4,9 @@ import (
 	"encoding/csv"
 	"io"
 	"strconv"
+	"strings"
 
+	"relayclock/internal/clock"
 	"relayclock/internal/domain"
 	"relayclock/internal/exchange"
 )
@@ -74,14 +76,44 @@ func difference(times map[string]*domain.Bounds, from, to exchange.Pick, signed 
 	return m
 }
 
+// endpointQuanta keeps the two uncertainty ingredients of a picked signal
+// visible side by side: the display tick behind the reading (its own, or
+// the ticks of the calibration marks that mapped it) and the device's
+// native measurement radius.
+type endpointQuanta struct {
+	tick   string
+	radius string
+}
+
+func quantaBySignal(observations []clock.Observation) map[string]endpointQuanta {
+	quanta := make(map[string]endpointQuanta, len(observations))
+	for _, o := range observations {
+		q := endpointQuanta{radius: strconv.FormatInt(o.RawRadius, 10)}
+		switch {
+		case o.Signal.Tick > 0:
+			q.tick = strconv.FormatInt(o.Signal.Tick, 10)
+		case len(o.MarkTicks) > 0:
+			ticks := make([]string, len(o.MarkTicks))
+			for i, tick := range o.MarkTicks {
+				ticks[i] = strconv.FormatInt(tick, 10)
+			}
+			q.tick = strings.Join(ticks, " ")
+		}
+		quanta[o.Signal.ID] = q
+	}
+	return quanta
+}
+
 func WriteCSV(w io.Writer, review Review) error {
 	out := csv.NewWriter(w)
 	if err := out.Write([]string{
 		"trial", "revision", "lane", "leg", "kind", "status", "lower_ms", "upper_ms",
 		"from_status", "from_signal", "to_status", "to_signal",
+		"from_display_tick_ms", "from_device_radius", "to_display_tick_ms", "to_device_radius",
 	}); err != nil {
 		return err
 	}
+	quanta := quantaBySignal(review.Replay.Observations)
 	for _, split := range review.Splits {
 		write := func(kind string, m Measurement) error {
 			lo, hi := "", ""
@@ -89,10 +121,12 @@ func WriteCSV(w io.Writer, review Review) error {
 				lo = strconv.FormatInt(m.Time.Lo, 10)
 				hi = strconv.FormatInt(m.Time.Hi, 10)
 			}
+			from, to := quanta[m.From.Signal], quanta[m.To.Signal]
 			return out.Write([]string{
 				review.Replay.Trial, strconv.FormatUint(review.Replay.Revision, 10),
 				split.Lane, strconv.Itoa(split.Leg), kind, m.Status, lo, hi,
 				m.From.Status, m.From.Signal, m.To.Status, m.To.Signal,
+				from.tick, from.radius, to.tick, to.radius,
 			})
 		}
 		if err := write("swim", split.Swim); err != nil {

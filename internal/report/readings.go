@@ -51,6 +51,7 @@ func WriteReadingsCSV(w io.Writer, replay exchange.Replay, filter ReadingFilter)
 	if err := out.Write([]string{
 		"trial", "revision", "signal_id", "source", "lane", "event", "original_reading",
 		"mapping", "lower_reference_ms", "upper_reference_ms", "mark_ids",
+		"display_tick_ms", "tick_mode", "raw_radius",
 	}); err != nil {
 		return err
 	}
@@ -59,14 +60,18 @@ func WriteReadingsCSV(w io.Writer, replay exchange.Replay, filter ReadingFilter)
 		if !filter.includes(o, query) {
 			continue
 		}
-		lower, upper := "", ""
+		lower, upper, tick, mode := "", "", "", ""
 		if o.Time != nil {
 			lower, upper = intText(o.Time.Lo), intText(o.Time.Hi)
+		}
+		if o.Signal.Tick > 0 {
+			tick, mode = intText(o.Signal.Tick), string(o.Signal.TickMode)
 		}
 		signal := o.Signal
 		if err := out.Write([]string{
 			replay.Trial, strconv.FormatUint(replay.Revision, 10), signal.ID, signal.Source, signal.Lane,
 			string(signal.Kind), intText(signal.Raw), o.Status, lower, upper, strings.Join(o.Marks, " "),
+			tick, mode, intText(o.RawRadius),
 		}); err != nil {
 			return err
 		}

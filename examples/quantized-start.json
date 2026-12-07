@@ -1,0 +1,83 @@
+{
+  "id": "quantized-start",
+  "sources": [
+    {
+      "id": "deck",
+      "kind": "timer",
+      "raw_radius": 2
+    },
+    {
+      "id": "pad",
+      "kind": "pad",
+      "raw_radius": 0
+    }
+  ],
+  "lanes": [
+    {
+      "id": "L4",
+      "windows": [
+        {
+          "from_ms": 45000,
+          "to_ms": 46000
+        }
+      ]
+    },
+    {
+      "id": "L5",
+      "windows": [
+        {
+          "from_ms": 45000,
+          "to_ms": 46000
+        }
+      ]
+    }
+  ],
+  "marks": [
+    {
+      "id": "pad-near",
+      "source": "pad",
+      "raw": 1000,
+      "reference": {
+        "lo_ms": 998,
+        "hi_ms": 1002
+      },
+      "tick_ms": 100,
+      "tick_mode": "truncate"
+    },
+    {
+      "id": "pad-far",
+      "source": "pad",
+      "raw": 71000,
+      "reference": {
+        "lo_ms": 70998,
+        "hi_ms": 71002
+      },
+      "tick_ms": 100,
+      "tick_mode": "truncate"
+    }
+  ],
+  "signals": [
+    {
+      "id": "horn",
+      "source": "deck",
+      "kind": "start",
+      "raw": 15200,
+      "tick_ms": 100,
+      "tick_mode": "truncate"
+    },
+    {
+      "id": "l4-touch",
+      "source": "pad",
+      "lane": "L4",
+      "kind": "touch",
+      "raw": 45500
+    },
+    {
+      "id": "l5-touch",
+      "source": "pad",
+      "lane": "L5",
+      "kind": "touch",
+      "raw": 45510
+    }
+  ]
+}

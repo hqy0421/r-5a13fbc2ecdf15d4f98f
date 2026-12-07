@@ -3,10 +3,63 @@ package exchange_test
 import (
 	"testing"
 
+	"relayclock/internal/clock"
 	"relayclock/internal/domain"
 	"relayclock/internal/exchange"
 	"relayclock/internal/report"
 )
+
+func TestSharedStartKeepsOneReadingAndTick(t *testing.T) {
+	trial := domain.Trial{
+		ID: "shared-start",
+		Sources: []domain.Source{
+			{ID: "deck", Kind: domain.Timer, RawRadius: 2},
+			{ID: "pad", Kind: domain.Pad},
+		},
+		Lanes: []domain.Lane{
+			{ID: "L4", Windows: []domain.Window{{From: 45000, To: 46000}}},
+			{ID: "L5", Windows: []domain.Window{{From: 45000, To: 46000}}},
+		},
+		Marks: []domain.Mark{
+			{ID: "near", Source: "pad", Raw: 1000, Ref: domain.Bounds{Lo: 998, Hi: 1002}},
+			{ID: "far", Source: "pad", Raw: 71000, Ref: domain.Bounds{Lo: 70998, Hi: 71002}},
+		},
+		Signals: []domain.Signal{
+			{ID: "horn", Source: "deck", Kind: domain.Start, Raw: 15200, Tick: 100, TickMode: domain.TickTruncate},
+			{ID: "l4-touch", Source: "pad", Lane: "L4", Kind: domain.Touch, Raw: 45500},
+			{ID: "l5-touch", Source: "pad", Lane: "L5", Kind: domain.Touch, Raw: 45510},
+		},
+	}
+	if err := trial.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	r := report.Assemble(exchange.Build(trial))
+	if r.Replay.Start.Status != "observed" || r.Replay.Start.Signal != "horn" {
+		t.Fatalf("start pick: %#v", r.Replay.Start)
+	}
+	var start *clock.Observation
+	for i, o := range r.Replay.Observations {
+		if o.Signal.ID == "horn" {
+			start = &r.Replay.Observations[i]
+		}
+	}
+	if start == nil || start.Time == nil || *start.Time != (domain.Bounds{Lo: 15198, Hi: 15301}) ||
+		start.Signal.Tick != 100 || start.Signal.TickMode != domain.TickTruncate {
+		t.Fatalf("start observation must keep the declared tick: %#v", start)
+	}
+	if len(r.Splits) != 2 {
+		t.Fatalf("expected one swim per lane: %#v", r.Splits)
+	}
+	for _, split := range r.Splits {
+		if split.Swim.From.Signal != "horn" {
+			t.Fatalf("lane %s must reference the shared start reading: %#v", split.Lane, split.Swim.From)
+		}
+	}
+	if *r.Splits[0].Swim.Time != (domain.Bounds{Lo: 30197, Hi: 30304}) ||
+		*r.Splits[1].Swim.Time != (domain.Bounds{Lo: 30207, Hi: 30314}) {
+		t.Fatalf("both lanes must measure from the same start interval: %#v", r.Splits)
+	}
+}
 
 func TestCrossingUncertaintyIsNotAnAssignment(t *testing.T) {
 	trial := domain.Trial{

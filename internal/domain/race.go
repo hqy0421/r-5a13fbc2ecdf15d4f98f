@@ -27,6 +27,17 @@ const (
 	Leave EventKind = "leave"
 )
 
+// TickMode describes how a displayed clock reading was quantized to the
+// declared display tick.
+type TickMode string
+
+const (
+	// TickNearest means the display rounded to the nearest tick.
+	TickNearest TickMode = "nearest"
+	// TickTruncate means the display cut off the remainder below the tick.
+	TickTruncate TickMode = "truncate"
+)
+
 type Bounds struct {
 	Lo int64 `json:"lo_ms"`
 	Hi int64 `json:"hi_ms"`
@@ -39,18 +50,22 @@ type Source struct {
 }
 
 type Mark struct {
-	ID     string `json:"id"`
-	Source string `json:"source"`
-	Raw    int64  `json:"raw"`
-	Ref    Bounds `json:"reference"`
+	ID       string   `json:"id"`
+	Source   string   `json:"source"`
+	Raw      int64    `json:"raw"`
+	Ref      Bounds   `json:"reference"`
+	Tick     int64    `json:"tick_ms,omitempty"`
+	TickMode TickMode `json:"tick_mode,omitempty"`
 }
 
 type Signal struct {
-	ID     string    `json:"id"`
-	Source string    `json:"source"`
-	Lane   string    `json:"lane,omitempty"`
-	Kind   EventKind `json:"kind"`
-	Raw    int64     `json:"raw"`
+	ID       string    `json:"id"`
+	Source   string    `json:"source"`
+	Lane     string    `json:"lane,omitempty"`
+	Kind     EventKind `json:"kind"`
+	Raw      int64     `json:"raw"`
+	Tick     int64     `json:"tick_ms,omitempty"`
+	TickMode TickMode  `json:"tick_mode,omitempty"`
 }
 
 type Window struct {
@@ -81,6 +96,21 @@ func invalid(message string, v ...any) error {
 }
 
 func coordinate(n int64) bool { return n >= 0 && n <= MaxCoordinate }
+
+// A display tick is declared together with the mode that produced the
+// reading; neither is meaningful without the other.
+func checkDisplayTick(tick int64, mode TickMode) error {
+	if tick == 0 && mode == "" {
+		return nil
+	}
+	if tick < 1 || tick > MaxCoordinate {
+		return invalid("display tick must be between 1 and %d ms", MaxCoordinate)
+	}
+	if mode != TickNearest && mode != TickTruncate {
+		return invalid("tick mode must be %q or %q", TickNearest, TickTruncate)
+	}
+	return nil
+}
 
 func (t Trial) Validate() error {
 	if !ValidID(t.ID) {
@@ -129,8 +159,14 @@ func (t Trial) Validate() error {
 		if !ValidID(sig.ID) || seen[sig.ID] || !coordinate(sig.Raw) {
 			return invalid("bad or duplicate signal %q", sig.ID)
 		}
+		if err := checkDisplayTick(sig.Tick, sig.TickMode); err != nil {
+			return invalid("signal %s: %v", sig.ID, err)
+		}
 		seen[sig.ID] = true
 		kind := sources[sig.Source]
+		if sig.Tick > 0 && kind != Timer {
+			return invalid("signal %s: display tick only applies to the reference timer", sig.ID)
+		}
 		switch {
 		case sig.Kind == Start && kind == Timer && sig.Lane == "":
 		case sig.Kind == Touch && kind == Pad && lanes[sig.Lane]:
@@ -150,6 +186,9 @@ func validateMarks(marks []Mark, sources map[string]SourceKind) error {
 		if !ValidID(mark.ID) || seen[mark.ID] || (kind != Pad && kind != Video) ||
 			!coordinate(mark.Raw) || !coordinate(mark.Ref.Lo) || !coordinate(mark.Ref.Hi) || mark.Ref.Lo > mark.Ref.Hi {
 			return invalid("bad or duplicate mark %q", mark.ID)
+		}
+		if err := checkDisplayTick(mark.Tick, mark.TickMode); err != nil {
+			return invalid("mark %s: %v", mark.ID, err)
 		}
 		seen[mark.ID] = true
 		bySource[mark.Source] = append(bySource[mark.Source], mark)

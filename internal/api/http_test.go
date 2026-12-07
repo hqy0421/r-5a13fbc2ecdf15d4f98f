@@ -7,9 +7,11 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"relayclock/internal/api"
+	"relayclock/internal/clock"
 	"relayclock/internal/domain"
 	"relayclock/internal/journal"
 	"relayclock/internal/report"
@@ -87,6 +89,81 @@ func TestDockPractice(t *testing.T) {
 	csv := request(t, handler, http.MethodGet, trialURL+"/splits.csv", nil, 200)
 	if want := fixture(t, "dock-r3.csv"); !bytes.Equal(csv, bytes.ReplaceAll(want, []byte("\r\n"), []byte("\n"))) {
 		t.Fatalf("CSV differs:\n%s", csv)
+	}
+}
+
+func TestQuantizedStartEntersReplay(t *testing.T) {
+	handler := reopen(t, t.TempDir())
+	request(t, handler, http.MethodPost, "/trials", fixture(t, "quantized-start.json"), 201)
+	var review report.Review
+	raw := request(t, handler, http.MethodGet, "/trials/quantized-start/replay", nil, 200)
+	if err := json.Unmarshal(raw, &review); err != nil {
+		t.Fatal(err)
+	}
+	if review.Replay.Start.Status != "observed" || review.Replay.Start.Signal != "horn" {
+		t.Fatalf("quantized start not picked: %#v", review.Replay.Start)
+	}
+	var start *clock.Observation
+	for i, o := range review.Replay.Observations {
+		if o.Signal.ID == "horn" {
+			start = &review.Replay.Observations[i]
+		}
+	}
+	if start == nil || start.Time == nil || *start.Time != (domain.Bounds{Lo: 15198, Hi: 15301}) ||
+		start.Signal.Tick != 100 || start.Signal.TickMode != domain.TickTruncate || start.RawRadius != 2 {
+		t.Fatalf("start must enter the replay on its declared tick: %#v", start)
+	}
+	if len(review.Splits) != 2 {
+		t.Fatalf("expected one swim per lane: %#v", review.Splits)
+	}
+	for _, split := range review.Splits {
+		if split.Swim.From.Signal != "horn" || split.Swim.Status != "bounded" {
+			t.Fatalf("lane %s must measure from the shared quantized start: %#v", split.Lane, split)
+		}
+	}
+	if *review.Splits[0].Swim.Time != (domain.Bounds{Lo: 30197, Hi: 30304}) ||
+		*review.Splits[1].Swim.Time != (domain.Bounds{Lo: 30207, Hi: 30314}) {
+		t.Fatalf("swim ranges must come from the ticked start interval: %#v", review.Splits)
+	}
+	csv := string(request(t, handler, http.MethodGet, "/trials/quantized-start/splits.csv", nil, 200))
+	for _, want := range []string{
+		"from_display_tick_ms,from_device_radius,to_display_tick_ms,to_device_radius\n",
+		"quantized-start,1,L4,1,swim,bounded,30197,30304,observed,horn,observed,l4-touch,100,2,100,0\n",
+		"quantized-start,1,L5,1,swim,bounded,30207,30314,observed,horn,observed,l5-touch,100,2,100,0\n",
+	} {
+		if !strings.Contains(csv, want) {
+			t.Fatalf("splits.csv missing %q:\n%s", want, csv)
+		}
+	}
+}
+
+func TestQuantizedStartValidation(t *testing.T) {
+	handler := reopen(t, t.TempDir())
+	request(t, handler, http.MethodPost, "/trials", fixture(t, "quantized-start.json"), 201)
+	bad := []string{
+		// tick on a pad reading
+		`{"revision":1,"signals":[{"id":"bad-tick","source":"pad","lane":"L4","kind":"touch","raw":45600,"tick_ms":100,"tick_mode":"truncate"}]}`,
+		// tick without a mode
+		`{"revision":1,"signals":[{"id":"bad-mode","source":"deck","kind":"start","raw":15300,"tick_ms":100}]}`,
+		// mode without a tick
+		`{"revision":1,"signals":[{"id":"bad-alone","source":"deck","kind":"start","raw":15300,"tick_mode":"nearest"}]}`,
+		// unknown mode
+		`{"revision":1,"signals":[{"id":"bad-word","source":"deck","kind":"start","raw":15300,"tick_ms":100,"tick_mode":"round"}]}`,
+	}
+	for _, payload := range bad {
+		request(t, handler, http.MethodPost, "/trials/quantized-start/signals", []byte(payload), 400)
+	}
+	good := `{"revision":1,"signals":[{"id":"horn-2","source":"deck","kind":"start","raw":15300,"tick_ms":100,"tick_mode":"nearest"}]}`
+	request(t, handler, http.MethodPost, "/trials/quantized-start/signals", []byte(good), 200)
+	var review report.Review
+	raw := request(t, handler, http.MethodGet, "/trials/quantized-start/replay", nil, 200)
+	if err := json.Unmarshal(raw, &review); err != nil {
+		t.Fatal(err)
+	}
+	for _, o := range review.Replay.Observations {
+		if o.Signal.ID == "horn-2" && (o.Time == nil || *o.Time != (domain.Bounds{Lo: 15248, Hi: 15351})) {
+			t.Fatalf("nearest tick must project to its own range: %#v", o)
+		}
 	}
 }
 

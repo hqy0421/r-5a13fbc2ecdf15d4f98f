@@ -50,8 +50,8 @@ open_service
 submit POST "$base/trials" examples/dock.json 201
 curl -fsS "$trial/replay" >"$scratch/replay-r1.json"
 curl -fsS "$trial/splits.csv" >"$scratch/r1.csv"
-grep -Fx 'dock-practice,1,L4,1,exchange,bounded,38,122,observed,l4-touch1,observed,l4-leave' "$scratch/r1.csv"
-grep -Fx 'dock-practice,1,L5,1,exchange,unresolved,,,ambiguous,,missing,' "$scratch/r1.csv"
+grep -Fx 'dock-practice,1,L4,1,exchange,bounded,38,122,observed,l4-touch1,observed,l4-leave,,0,,1' "$scratch/r1.csv"
+grep -Fx 'dock-practice,1,L5,1,exchange,unresolved,,,ambiguous,,missing,,,,,' "$scratch/r1.csv"
 submit PUT "$trial/marks" examples/camera-shift.json 200
 submit PUT "$trial/marks" examples/camera-shift.json 409
 submit POST "$trial/signals" examples/late-frame.json 200
@@ -63,3 +63,13 @@ curl -fsS "$trial/replay" >"$scratch/replay-r3.json"
 curl -fsS "$trial/splits.csv" >"$scratch/r3.csv"
 diff -u examples/dock-r3.csv "$scratch/r3.csv"
 cat "$scratch/r3.csv"
+
+quantized="$base/trials/quantized-start"
+submit POST "$base/trials" examples/quantized-start.json 201
+curl -fsS "$quantized/replay" >"$scratch/quantized-replay.json"
+grep -F '"tick_ms":100,"tick_mode":"truncate"' "$scratch/quantized-replay.json"
+grep -F '"lo_ms":15198,"hi_ms":15301' "$scratch/quantized-replay.json"
+curl -fsS "$quantized/splits.csv" >"$scratch/quantized.csv"
+grep -Fx 'quantized-start,1,L4,1,swim,bounded,30197,30304,observed,horn,observed,l4-touch,100,2,100,0' "$scratch/quantized.csv"
+grep -Fx 'quantized-start,1,L5,1,swim,bounded,30207,30314,observed,horn,observed,l5-touch,100,2,100,0' "$scratch/quantized.csv"
+cat "$scratch/quantized.csv"
